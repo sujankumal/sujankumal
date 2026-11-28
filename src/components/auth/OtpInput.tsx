@@ -36,23 +36,31 @@ export const OtpInput = forwardRef<OtpInputHandle, OtpInputProps>(function OtpIn
   const digits = Array.from({ length }, (_, i) => value[i] || '');
 
   useImperativeHandle(ref, () => ({
-    focusFirst: () => {
-      inputRefs.current[0]?.focus();
-    },
-    clear: () => {
-      onChange('');
-      inputRefs.current[0]?.focus();
-    },
-  }));
+      focusFirst: () => {
+        inputRefs.current[0]?.focus();
+      },
+      clear: () => {
+        onChange('');
+        inputRefs.current[0]?.focus();
+      },
+    }), [onChange]
+  );
+
+  const hasAutoFocused = useRef(false);
 
   useEffect(() => {
-    if (autoFocus && !disabled) {
-      // Find first empty input or default to index 0
-      const firstEmptyIndex = digits.findIndex((d) => !d);
-      const targetIndex = firstEmptyIndex === -1 ? 0 : firstEmptyIndex;
-      inputRefs.current[targetIndex]?.focus();
+    if (hasAutoFocused.current || !autoFocus || disabled) return;
+
+    const firstEmptyIndex = digits.findIndex((digit) => !digit);
+    const targetIndex = firstEmptyIndex === -1 ? 0 : firstEmptyIndex;
+
+    const input = inputRefs.current[targetIndex];
+
+    if (input) {
+      input.focus();
+      hasAutoFocused.current = true;
     }
-  }, []); // Run once on mount
+  }, [autoFocus, disabled, digits]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>, index: number) => {
     const rawVal = e.target.value;

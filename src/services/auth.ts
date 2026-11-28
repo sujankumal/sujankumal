@@ -4,7 +4,7 @@ import CredentialProvider from 'next-auth/providers/credentials';
 import GoogleProvider from "next-auth/providers/google";
 import { CredentialsSignin } from '@auth/core/errors';
 import { z } from 'zod';
-import bcrypt from 'bcrypt';
+import bcrypt from 'bcryptjs';
 
 import prisma from '../../prisma/prisma';
 import { PrismaAdapter } from "@auth/prisma-adapter";

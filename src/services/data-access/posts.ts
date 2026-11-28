@@ -51,7 +51,7 @@ export async function fetchArchivesDates(): Promise<Array<PostType>> {
       return prisma.post.findMany({
         distinct: ['year', 'month'],
         select: { date: true, month: true, year: true },
-        orderBy: [{ year: 'asc' }, { month: 'asc' }],
+        orderBy: [{ year: 'desc' }, { month: 'desc' }],
       }).then();
     }
     return apiFetch<PostType[]>("/api/post/archives", [CACHE_TAGS.posts, CACHE_TAGS.archives]);

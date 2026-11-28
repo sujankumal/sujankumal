@@ -1,6 +1,6 @@
 import 'server-only'; // Ensures this never leaks to the client
 import prisma from "../../prisma/prisma";
-import bcrypt from "bcrypt";
+import bcrypt from "bcryptjs";
 import { checkPwnedPassword } from "@/services/pwned";
 
 const prismaModelMap: Record<string, string> = {

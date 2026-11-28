@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import bcrypt from 'bcrypt';
+import bcrypt from 'bcryptjs';
 import prisma from '@/../prisma/prisma';
 import { verifyTurnstileToken } from '@/services/captcha';
 import { checkPwnedPassword } from '@/services/pwned';
