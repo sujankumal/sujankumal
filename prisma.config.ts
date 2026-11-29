@@ -3,6 +3,6 @@ import { defineConfig, env } from "prisma/config";
 
 export default defineConfig({
   datasource: {
-    url: env("POSTGRES_PRISMA_URL"),
+    url: env("PPSK_PRISMA_DATABASE_URL"),
   },
 });

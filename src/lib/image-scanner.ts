@@ -11,74 +11,84 @@ const IMAGE_EXTENSIONS = new Set([
     ".avif",
 ]);
 
+// Statically anchored root so Next.js / Turbopack only traces `public/images`
+const BASE_IMAGES_DIR = path.join(process.cwd(), "public", "images");
+
 export interface ImageFile {
     path: string;
     name: string;
     folder: string;
 }
 
-export async function scanImages(
-    directory = path.join(process.cwd(), "public/images"),
-    relative = "",
-    // rootDirectory is pinned on the first call and passed down to guard against traversal
-    rootDirectory?: string
-): Promise<ImageFile[]> {
-    // On the first (top-level) call, establish the root and resolve it to its
-    // real absolute path so symlinks cannot escape the boundary.
-    const resolvedRoot = rootDirectory ?? path.resolve(directory);
-
-    // Guard: the directory we are about to read must still be inside the root.
-    const resolvedDir = path.resolve(directory);
-    if (!resolvedDir.startsWith(resolvedRoot + path.sep) && resolvedDir !== resolvedRoot) {
-        // Someone tried to escape the allowed tree — silently abort this branch.
+export async function scanImages(relative = ""): Promise<ImageFile[]> {
+    // Resolve the real root path once to guard against symlink escapes
+    let resolvedRoot: string;
+    try {
+        resolvedRoot = await fs.realpath(BASE_IMAGES_DIR);
+    } catch {
+        // `public/images` does not exist
         return [];
     }
 
-    const entries = await fs.readdir(directory, {
+    // Build target path statically from BASE_IMAGES_DIR so Turbopack scopes tracing
+    const targetDir = path.join(BASE_IMAGES_DIR, relative);
+
+    let resolvedDir: string;
+    try {
+        resolvedDir = await fs.realpath(targetDir);
+    } catch {
+        return [];
+    }
+
+    // Guard: ensure target stays within `public/images`
+    if (
+        resolvedDir !== resolvedRoot &&
+        !resolvedDir.startsWith(resolvedRoot + path.sep)
+    ) {
+        return [];
+    }
+
+    const entries = await fs.readdir(path.join(BASE_IMAGES_DIR, relative), {
         withFileTypes: true,
     });
 
-    let images: ImageFile[] = [];
+    const images: ImageFile[] = [];
 
     for (const entry of entries) {
-        const fullPath = path.join(directory, entry.name);
+        const entryRelative = path.posix.join(relative, entry.name);
+        const fullPath = path.join(BASE_IMAGES_DIR, entryRelative);
 
-        // Guard: resolve symlinks and ensure the target is still inside the root.
+        // Guard: resolve symlinks and ensure the target is still inside the root
         let resolvedFull: string;
         try {
             resolvedFull = await fs.realpath(fullPath);
         } catch {
-            // Entry vanished or is otherwise unreadable — skip it.
             continue;
         }
 
-        if (!resolvedFull.startsWith(resolvedRoot + path.sep) && resolvedFull !== resolvedRoot) {
-            // Symlink escaping the root — skip.
+        if (
+            resolvedFull !== resolvedRoot &&
+            !resolvedFull.startsWith(resolvedRoot + path.sep)
+        ) {
             continue;
         }
-
-        const relativePath = path.posix.join(relative, entry.name);
 
         if (entry.isDirectory()) {
-            images.push(
-                ...(await scanImages(fullPath, relativePath, resolvedRoot))
-            );
+            images.push(...(await scanImages(entryRelative)));
             continue;
         }
 
         const ext = path.extname(entry.name).toLowerCase();
-
-        if (!IMAGE_EXTENSIONS.has(ext))
+        if (!IMAGE_EXTENSIONS.has(ext)) {
             continue;
+        }
 
         images.push({
-            path: `/images/${relativePath.replace(/\\/g, "/")}`,
+            path: `/images/${entryRelative.replace(/\\/g, "/")}`,
             name: entry.name,
             folder: relative || "",
         });
     }
 
-    return images.sort((a, b) =>
-        a.path.localeCompare(b.path)
-    );
+    return images.sort((a, b) => a.path.localeCompare(b.path));
 }

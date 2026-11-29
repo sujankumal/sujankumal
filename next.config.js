@@ -45,6 +45,7 @@ const nextConfig = {
     },
     reactStrictMode: true,
     cacheComponents: true,
+    partialPrefetching: true,
     allowedDevOrigins: getAllowedOrigins(),
     images: {
         remotePatterns: [
