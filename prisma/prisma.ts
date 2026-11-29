@@ -11,7 +11,7 @@ if (!connectionString) {
 
 const pool = new Pool({
   connectionString,
-  max: 1, // Limit pool size per worker/serverless instance to prevent connection exhaustion
+  max: 2, // Limit pool size per worker/serverless instance to prevent connection exhaustion
 })
 
 if (process.env.LOG_QUERIES === 'true') {
