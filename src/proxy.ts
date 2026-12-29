@@ -44,10 +44,28 @@ function getAllowedOrigins(): string[] {
 }
 
 /**
+ * Normalizes FIREBASE_AUTH_DOMAIN into an origin string (e.g. "https://example.firebaseapp.com")
+ * for use in CSP directives.
+ */
+function getFirebaseAuthOrigin(): string | null {
+  const raw = process.env.FIREBASE_AUTH_DOMAIN?.trim();
+  if (!raw) return null;
+
+  try {
+    const withProtocol =
+      raw.startsWith('http://') || raw.startsWith('https://') ? raw : `https://${raw}`;
+    return new URL(withProtocol).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Builds the Content Security Policy header with a cryptographic per-request nonce.
  */
 function buildCspHeader(nonce: string): string {
   const allowedOrigins = getAllowedOrigins().join(' ');
+  const firebaseAuthOrigin = getFirebaseAuthOrigin();
 
     // In development, Next.js HMR requires 'unsafe-eval' and relaxed script rules
     // Scripts: allow self, nonced scripts, strict-dynamic, Cloudflare Turnstile, and Google Analytics / Tag Manager.
@@ -69,8 +87,15 @@ function buildCspHeader(nonce: string): string {
     "font-src 'self' https://fonts.gstatic.com data:",
     // Connect: allow self, Cloudflare Turnstile, Firebase RTDB/Auth endpoints, GA, WebRTC STUN servers, and allowed origins
     `connect-src 'self' https://challenges.cloudflare.com https://*.firebaseio.com wss://*.firebaseio.com https://firebase.googleapis.com https://firebaseinstallations.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.google-analytics.com https://analytics.google.com https://www.googletagmanager.com ${allowedOrigins}`,
-    // Frames: allow self, Cloudflare Turnstile, and Google OAuth accounts
-    "frame-src 'self' https://challenges.cloudflare.com https://accounts.google.com",
+    // Frames: allow self, Cloudflare Turnstile, Google OAuth accounts, and Firebase Auth domain
+    [
+      "frame-src 'self'",
+      'https://challenges.cloudflare.com',
+      'https://accounts.google.com',
+      firebaseAuthOrigin,
+    ]
+      .filter(Boolean)
+      .join(' '),
     // Frame Ancestors: Anti-Clickjacking - prohibit all embedding in iframes
     "frame-ancestors 'none'",
     // Prevent plugins like Flash, Java, Silverlight
