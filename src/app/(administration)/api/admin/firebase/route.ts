@@ -1,32 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/services/auth";
 import { database as adminDatabase } from "@/lib/firebase";
-import { headers } from "next/headers";
 import { requireVerifiedUser } from "@/services/authorization";
-
-// Basic CSRF validation helper for write operations
-async function validateRequest(request: NextRequest) {
-  const headersList = await headers();
-  const origin = headersList.get("origin");
-  const referer = headersList.get("referer");
-
-  if (request.method !== "GET") {
-    const host = headersList.get("host");
-    if (!origin && !referer) {
-      return NextResponse.json({ error: "Invalid request origin" }, { status: 403 });
-    }
-
-    if (origin && !origin.includes(host || "")) {
-      return NextResponse.json({ error: "Invalid request origin" }, { status: 403 });
-    }
-
-    if (referer && !referer.includes(host || "")) {
-      return NextResponse.json({ error: "Invalid request origin" }, { status: 403 });
-    }
-  }
-
-  return null;
-}
+import { validateRequestOrigin } from "@/lib/request-origin";
 
 // Clean and sanitize the path input to avoid injection/traversal issues
 function sanitizePath(rawPath: string | null): string {
@@ -73,7 +48,8 @@ export async function GET(request: NextRequest) {
       data: snap.val(),
     });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Internal server error" }, { status: 500 });
+    console.error("[admin-firebase]", error);
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }
 
@@ -82,7 +58,7 @@ export async function PUT(request: NextRequest) {
   const authorization = await requireVerifiedUser();
   if (authorization.response) return authorization.response;
 
-  const requestError = await validateRequest(request);
+  const requestError = await validateRequestOrigin(request);
   if (requestError) return requestError;
 
   if (!adminDatabase) {
@@ -98,7 +74,8 @@ export async function PUT(request: NextRequest) {
 
     return NextResponse.json({ success: true, path, message: "Data set successfully" });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Internal server error" }, { status: 500 });
+    console.error("[admin-firebase]", error);
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }
 
@@ -107,7 +84,7 @@ export async function POST(request: NextRequest) {
   const authorization = await requireVerifiedUser();
   if (authorization.response) return authorization.response;
 
-  const requestError = await validateRequest(request);
+  const requestError = await validateRequestOrigin(request);
   if (requestError) return requestError;
 
   if (!adminDatabase) {
@@ -129,7 +106,8 @@ export async function POST(request: NextRequest) {
       message: "Data pushed successfully",
     });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Internal server error" }, { status: 500 });
+    console.error("[admin-firebase]", error);
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }
 
@@ -138,7 +116,7 @@ export async function PATCH(request: NextRequest) {
   const authorization = await requireVerifiedUser();
   if (authorization.response) return authorization.response;
 
-  const requestError = await validateRequest(request);
+  const requestError = await validateRequestOrigin(request);
   if (requestError) return requestError;
 
   if (!adminDatabase) {
@@ -158,7 +136,8 @@ export async function PATCH(request: NextRequest) {
 
     return NextResponse.json({ success: true, path, message: "Data updated successfully" });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Internal server error" }, { status: 500 });
+    console.error("[admin-firebase]", error);
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }
 
@@ -167,7 +146,7 @@ export async function DELETE(request: NextRequest) {
   const authorization = await requireVerifiedUser();
   if (authorization.response) return authorization.response;
 
-  const requestError = await validateRequest(request);
+  const requestError = await validateRequestOrigin(request);
   if (requestError) return requestError;
 
   if (!adminDatabase) {
@@ -188,6 +167,7 @@ export async function DELETE(request: NextRequest) {
 
     return NextResponse.json({ success: true, path, message: "Data deleted successfully" });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Internal server error" }, { status: 500 });
+    console.error("[admin-firebase]", error);
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }

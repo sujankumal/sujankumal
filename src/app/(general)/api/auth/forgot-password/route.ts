@@ -13,6 +13,15 @@ const forgotPasswordSchema = z.object({
   captchaToken: z.string().optional(),
 });
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export async function POST(request: NextRequest) {
   const clientIp = getClientIp(request.headers);
   const userAgent = request.headers.get('user-agent') || 'Unknown';
@@ -72,25 +81,29 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      // Derive base URL for the link
-      const origin =
-        request.headers.get('origin') ||
+      // Derive base URL strictly from trusted server configuration (never untrusted request headers)
+      const baseUrl = (
         process.env.NEXTAUTH_URL ||
-        METADATA_BASE_URL;
+        process.env.AUTH_URL ||
+        METADATA_BASE_URL
+      ).replace(/\/+$/, '');
 
-      const resetLink = `${origin}/reset-password?token=${resetToken}&email=${encodeURIComponent(normalizedEmail)}`;
+      const resetLink = `${baseUrl}/reset-password?token=${encodeURIComponent(resetToken)}&email=${encodeURIComponent(normalizedEmail)}`;
+      const safeName = escapeHtml(user.name || 'there');
+      const safeEmail = escapeHtml(normalizedEmail);
+      const safeResetLink = escapeHtml(resetLink);
 
       const html = `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #111827; color: #f3f4f6; border-radius: 8px;">
           <h2 style="color: #ea580c; margin-top: 0;">Password Reset Request</h2>
-          <p>Hello ${user.name || 'there'},</p>
-          <p>We received a request to reset the password for your account associated with <strong>${normalizedEmail}</strong>.</p>
+          <p>Hello ${safeName},</p>
+          <p>We received a request to reset the password for your account associated with <strong>${safeEmail}</strong>.</p>
           <p>Click the button below to set a new password. This link is valid for <strong>1 hour</strong>.</p>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${resetLink}" style="background-color: #ea580c; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 24px; font-weight: bold; display: inline-block;">Reset Password</a>
+            <a href="${safeResetLink}" style="background-color: #ea580c; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 24px; font-weight: bold; display: inline-block;">Reset Password</a>
           </div>
           <p style="font-size: 12px; color: #9ca3af;">If the button above does not work, copy and paste this link into your browser:</p>
-          <p style="font-size: 11px; word-break: break-all; color: #ea580c;"><a href="${resetLink}" style="color: #ea580c;">${resetLink}</a></p>
+          <p style="font-size: 11px; word-break: break-all; color: #ea580c;"><a href="${safeResetLink}" style="color: #ea580c;">${safeResetLink}</a></p>
           <hr style="border: 0; border-top: 1px solid #374151; margin: 20px 0;" />
           <p style="font-size: 12px; color: #9ca3af;">If you did not request this password reset, please ignore this email. Your password will remain unchanged.</p>
         </div>

@@ -62,10 +62,9 @@ export async function POST(
       );
     }
 
-    const message = error instanceof Error ? error.message : "Unknown error";
     console.error("[admin-api:POST]", error);
     return NextResponse.json(
-      { error: `Internal server error: ${message}` },
+      { error: "Internal server error" },
       { status: 500 }
     );
   }

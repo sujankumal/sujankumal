@@ -2,7 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkAdminAuth } from "./_middleware";
 import { buildFilterConditions } from "./_filters";
 import { resolveEntity } from "@/services/entity-resolver";
+import { getFilterFields } from "@/config/entity-config";
 import prisma from "@/../prisma/prisma";
+
+const BLOCKED_FILTER_FIELDS = new Set([
+  "password",
+  "twoFactorSecret",
+  "token",
+  "sessionToken",
+  "refresh_token",
+  "access_token",
+  "id_token",
+]);
 
 // GET - Read entities with pagination, sorting, search, and filtering
 export async function GET(
@@ -56,7 +67,19 @@ export async function GET(
         ? config.searchable(search)
         : {};
 
-    const filterConditions = buildFilterConditions(searchParams.get("filters"));
+    const allowedFilterFields = new Set(
+      getFilterFields(entity)
+        .map((field) => field.field)
+        .filter((field) => !BLOCKED_FILTER_FIELDS.has(field))
+    );
+    if (config.primaryKey && !BLOCKED_FILTER_FIELDS.has(config.primaryKey)) {
+      allowedFilterFields.add(config.primaryKey);
+    }
+
+    const filterConditions = buildFilterConditions(
+      searchParams.get("filters"),
+      allowedFilterFields
+    );
 
     const hasSearch = searchClause && Object.keys(searchClause).length > 0;
     const whereClause =

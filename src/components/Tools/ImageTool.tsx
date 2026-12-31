@@ -5,6 +5,121 @@ import type { Area } from 'react-easy-crop';
 import exifr from 'exifr';
 import { ToastContainer, toast } from 'react-toastify';
 
+type SupportedImageFormat = 'jpg' | 'png' | 'gif' | 'webp' | 'bmp' | 'avif';
+
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
+const AVIF_HEIC_BRANDS = new Set([
+  'avif',
+  'avis',
+  'heic',
+  'heix',
+  'hevc',
+  'hevx',
+  'mif1',
+  'msf1',
+]);
+
+function readAscii(bytes: Uint8Array, start: number, length: number): string {
+  let out = '';
+  for (let i = start; i < start + length && i < bytes.length; i++) {
+    out += String.fromCharCode(bytes[i]);
+  }
+  return out;
+}
+
+/**
+ * Verifies uploaded file content using magic bytes (never trusts filename or MIME type).
+ * Rejects non-image payloads (including SVG/HTML/scripts disguised with image extensions).
+ */
+async function detectImageFormat(file: File): Promise<SupportedImageFormat | null> {
+  if (!file || file.size === 0) return null;
+
+  const buffer = await file.slice(0, 16).arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+
+  // JPEG: FF D8 FF
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'jpg';
+  }
+
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return 'png';
+  }
+
+  // GIF: GIF87a / GIF89a
+  if (bytes.length >= 6) {
+    const sig = readAscii(bytes, 0, 6);
+    if (sig === 'GIF87a' || sig === 'GIF89a') {
+      return 'gif';
+    }
+  }
+
+  // WebP: RIFF....WEBP
+  if (
+    bytes.length >= 12 &&
+    readAscii(bytes, 0, 4) === 'RIFF' &&
+    readAscii(bytes, 8, 4) === 'WEBP'
+  ) {
+    return 'webp';
+  }
+
+  // BMP: BM
+  if (bytes.length >= 2 && bytes[0] === 0x42 && bytes[1] === 0x4d) {
+    return 'bmp';
+  }
+
+  // AVIF / HEIC (ISO BMFF): ....ftyp<brand>
+  if (bytes.length >= 12 && readAscii(bytes, 4, 4) === 'ftyp') {
+    const brand = readAscii(bytes, 8, 4);
+    if (AVIF_HEIC_BRANDS.has(brand)) {
+      return 'avif';
+    }
+  }
+
+  return null;
+}
+
+function toSafeBaseName(rawName?: string): string {
+  if (!rawName) return 'output';
+
+  const cleaned = rawName
+    .normalize('NFC')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+    .replace(/[\/\\:*?"<>|]/g, '_')
+    .replace(/^[.\s]+|[.\s]+$/g, '');
+
+  if (!cleaned) return 'output';
+
+  const lastDot = cleaned.lastIndexOf('.');
+  const baseName = lastDot > 0 ? cleaned.slice(0, lastDot) : cleaned;
+  const trimmedBase = baseName
+    .replace(/^[.\s]+|[.\s]+$/g, '')
+    .slice(0, 180)
+    .replace(/[.\s]+$/g, '');
+
+  if (!trimmedBase || WINDOWS_RESERVED.test(trimmedBase)) {
+    return 'output';
+  }
+
+  return trimmedBase;
+}
+
+function toSafeImageFileName(baseName: string, ext: 'jpg' | 'png'): string {
+  return `${toSafeBaseName(baseName)}.${ext}`;
+}
+
 export default function ImageTool() {
   // Crop modal manual controls
   const [aspectRatio, setAspectRatio] = useState<number>(1);
@@ -16,7 +131,8 @@ export default function ImageTool() {
   const [croppedPreview, setCroppedPreview] = useState<string | null>(null);
   // Ref for preview container during drag
   const [image, setImage] = useState<File | null>(null);
-  const [inputFileName, setInputFileName] = useState<string>('output.jpg');
+  const [inputBaseName, setInputBaseName] = useState<string>('output');
+  const [sourceFormat, setSourceFormat] = useState<'jpg' | 'png'>('jpg');
   const [zoom, setZoom] = useState(1);
   // Zoom handler
   const handleZoomChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -47,14 +163,32 @@ export default function ImageTool() {
     setError(null);
     const file = e.target.files?.[0];
     if (!file) return;
+
+    const detectedFormat = await detectImageFormat(file);
+    if (!detectedFormat) {
+      setImage(null);
+      setRawPreview(null);
+      setCroppedPreview(null);
+      setPreview(null);
+      setOutput(null);
+      setExif(null);
+      setError('Unsupported or invalid image file. Please upload a valid JPG, PNG, GIF, WebP, BMP, or AVIF/HEIC image.');
+      e.target.value = '';
+      return;
+    }
+
+    const outputExt: 'jpg' | 'png' = detectedFormat === 'png' ? 'png' : 'jpg';
     setImage(file);
-    setInputFileName(file.name || 'output.jpg');
+    setSourceFormat(outputExt);
+    setInputBaseName(toSafeBaseName(file.name));
     setOutWidthMM(null);
     setOutHeightMM(null);
+    setCroppedPreview(null);
+    setOutput(null);
     try {
       const exifData = await exifr.parse(file);
       setExif(exifData);
-    } catch (err) {
+    } catch {
       setExif(null);
     }
     // Create raw preview URL
@@ -198,8 +332,11 @@ export default function ImageTool() {
       ctx.filter = `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)`;
       ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, zoomedW, zoomedH);
       ctx.restore();
-      const jpg = canvas.toDataURL('image/jpeg', compression);
-      setOutput(jpg);
+      const outMime = sourceFormat === 'png' ? 'image/png' : 'image/jpeg';
+      const dataUrl = outMime === 'image/png'
+        ? canvas.toDataURL('image/png')
+        : canvas.toDataURL('image/jpeg', compression);
+      setOutput(dataUrl);
     };
     img.onerror = () => setError('Failed to load image for compression.');
   };
@@ -382,7 +519,7 @@ export default function ImageTool() {
   return (
     <div className="max-w-2xl mx-auto bg-white p-6 rounded shadow">
       <h2 className="text-2xl font-bold mb-6 text-center">Image Compression and Tools</h2>
-      <input type="file" accept="image/*" onChange={handleImageChange} className="mb-4" />
+      <input type="file" accept="image/jpeg,image/png,image/gif,image/webp,image/bmp,image/avif,image/heic" onChange={handleImageChange} className="mb-4" />
       {(preview || rawPreview) && (
         <div className="mb-4 flex flex-col md:flex-row items-center gap-4">
           {rawPreview && (
@@ -430,7 +567,15 @@ export default function ImageTool() {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={output} alt="Output" className="max-w-full max-h-64 rounded border" />
           <div className="mt-2 flex items-center gap-2">
-            <a href={output} download={inputFileName} className="text-orange-700 underline">Download JPG</a>
+            {(() => {
+              const downloadExt: 'jpg' | 'png' = output.startsWith('data:image/png;') ? 'png' : 'jpg';
+              const downloadName = toSafeImageFileName(inputBaseName, downloadExt);
+              return (
+                <a href={output} download={downloadName} className="text-orange-700 underline">
+                  Download {downloadExt.toUpperCase()}
+                </a>
+              );
+            })()}
             <span className="text-xs text-gray-600">(
               {(() => {
                 // Calculate base64 size in KB
@@ -441,7 +586,7 @@ export default function ImageTool() {
           </div>
           {exif && (
             <div className="mt-2 text-xs bg-gray-50 p-2 rounded">
-              <span className="font-semibold">EXIF will be preserved in original file. Downloaded output is a new JPG without EXIF unless you use a library to re-embed it.</span>
+              <span className="font-semibold">EXIF will be preserved in original file. Downloaded output is a new {output.startsWith('data:image/png;') ? 'PNG' : 'JPG'} without EXIF unless you use a library to re-embed it.</span>
             </div>
           )}
         </div>
@@ -577,7 +722,10 @@ export default function ImageTool() {
                       croppedAreaPixels.width,
                       croppedAreaPixels.height
                     );
-                    const croppedDataUrl = canvas.toDataURL('image/jpeg', 0.95);
+                    const cropMime = sourceFormat === 'png' ? 'image/png' : 'image/jpeg';
+                    const croppedDataUrl = cropMime === 'image/png'
+                      ? canvas.toDataURL('image/png')
+                      : canvas.toDataURL('image/jpeg', 0.95);
                     setCroppedPreview(croppedDataUrl);
                     setPreview(croppedDataUrl);
                   }

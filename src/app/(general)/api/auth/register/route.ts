@@ -68,40 +68,15 @@ export async function POST(request: NextRequest) {
     const hashedPassword = await bcrypt.hash(password, 12);
 
     if (existingUser) {
-      // If user signed in with Google previously and has no password set yet
-      if (!existingUser.password) {
-        await prisma.user.update({
-          where: { id: existingUser.id },
-          data: {
-            password: hashedPassword,
-            name: existingUser.name || name,
-          },
-        });
-
-        // Ensure profile exists
-        if (!existingUser.profile) {
-          await prisma.profile.create({
-            data: {
-              authorId: existingUser.id,
-              email: normalizedEmail,
-              about: `Profile for ${name}`,
-            },
-          });
-        }
-
-        await logSecurityEvent({
-          userId: existingUser.id,
-          event: 'PASSWORD_CHANGED',
-          ipAddress: clientIp,
-          userAgent,
-          details: { reason: 'Password added to Google OAuth account' },
-        });
-
-        return NextResponse.json({
-          success: true,
-          message: 'Password successfully attached to your existing account. You can now log in using either method.',
-        });
-      }
+      // Do not attach a password to an existing OAuth-only account without
+      // verifying ownership of the email address first (prevents account takeover).
+      await logSecurityEvent({
+        userId: existingUser.id,
+        event: 'LOGIN_FAILED',
+        ipAddress: clientIp,
+        userAgent,
+        details: { event: 'Registration attempted for existing email' },
+      });
 
       return NextResponse.json(
         { error: 'An account with this email address already exists. Please log in.' },

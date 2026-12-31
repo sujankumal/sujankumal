@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { headers } from "next/headers";
 import { z } from "zod";
 import { requireVerifiedUser } from "@/services/authorization";
+import { validateRequestOrigin } from "@/lib/request-origin";
 
 const addUrlSchema = z.object({
   longUrl: z.string().trim().url("Enter a valid URL"),
@@ -16,31 +16,6 @@ const addUrlSchema = z.object({
 const deleteUrlsSchema = z.object({
   codes: z.array(z.string().trim().regex(/^[A-Za-z0-9_-]{3,64}$/)).min(1),
 });
-
-async function validateRequestOrigin(request: NextRequest) {
-  if (request.method === "GET") {
-    return null;
-  }
-
-  const headersList = await headers();
-  const origin = headersList.get("origin");
-  const referer = headersList.get("referer");
-  const host = headersList.get("host");
-
-  if (!origin && !referer) {
-    return NextResponse.json({ error: "Invalid request origin" }, { status: 403 });
-  }
-
-  if (origin && host && !origin.includes(host)) {
-    return NextResponse.json({ error: "Invalid request origin" }, { status: 403 });
-  }
-
-  if (referer && host && !referer.includes(host)) {
-    return NextResponse.json({ error: "Invalid request origin" }, { status: 403 });
-  }
-
-  return null;
-}
 
 function getWorkerConfig() {
   const baseUrl = process.env.SHORTENER_WORKER_URL?.replace(/\/$/, "");

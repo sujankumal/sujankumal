@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import prisma from '@/../prisma/prisma';
 import bcrypt from 'bcryptjs';
 import { requireVerifiedUser } from '@/services/authorization';
+import { validateRequestOrigin } from '@/lib/request-origin';
 import {
   generateTotpSecret,
   generateTotpUri,
@@ -46,6 +47,9 @@ export async function GET() {
 export async function POST(request: Request) {
   const authorization = await requireVerifiedUser();
   if (authorization.response) return authorization.response;
+
+  const requestError = await validateRequestOrigin(request);
+  if (requestError) return requestError;
 
   const user = await prisma.user.findUnique({
     where: { id: authorization.user.id },
@@ -129,6 +133,9 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   const authorization = await requireVerifiedUser();
   if (authorization.response) return authorization.response;
+
+  const requestError = await validateRequestOrigin(request);
+  if (requestError) return requestError;
 
   const user = await prisma.user.findUnique({
     where: { id: authorization.user.id },

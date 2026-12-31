@@ -31,7 +31,43 @@ export interface ReceiverContextDeps {
   setPeerConnection: (pc: RTCPeerConnection | null) => void;
 }
 
+const WINDOWS_RESERVED_NAME_REGEX = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
+function sanitizeFileName(rawName: unknown): string {
+  if (typeof rawName !== 'string') return 'download';
+
+  let clean = rawName
+    // Strip ASCII control characters and Unicode BiDi override/embedding characters
+    // (prevents right-to-left override attacks that visually spoof file extensions)
+    .replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+    // Replace path separators and OS-reserved filename characters
+    .replace(/[\/\\:*?"<>|]/g, '_')
+    // Strip leading dots and whitespace to prevent dotfiles or "." / ".."
+    .replace(/^[.\s]+/, '')
+    .trim();
+
+  if (!clean) return 'download';
+
+  if (WINDOWS_RESERVED_NAME_REGEX.test(clean)) {
+    clean = `_${clean}`;
+  }
+
+  // Cap filename length while preserving extension
+  if (clean.length > 200) {
+    const lastDot = clean.lastIndexOf('.');
+    if (lastDot > 0 && clean.length - lastDot <= 16) {
+      const ext = clean.slice(lastDot);
+      clean = clean.slice(0, 200 - ext.length) + ext;
+    } else {
+      clean = clean.slice(0, 200);
+    }
+  }
+
+  return clean;
+}
+
 interface ReceivedFileRecord {
+  fileName: string;
   chunks: (ArrayBuffer | null)[];
   totalChunks: number;
   size: number;
@@ -152,7 +188,7 @@ export async function setupWebRTCReceiver(
           if (isSessionE2ee && !e2ee) return;
 
           // Filename Sanitization
-          const safeFileName = fileName.replace(/[\/\\]/g, '_');
+          const safeFileName = sanitizeFileName(fileName);
 
           // Memory protection for browsers without directory picker
           const MAX_RAM_FILE_SIZE = 1.5 * 1024 * 1024 * 1024; // 1.5 GB
@@ -249,6 +285,7 @@ export async function setupWebRTCReceiver(
           }
 
           receivedFiles[localTransferId] = {
+            fileName: safeFileName,
             chunks: writeableStream ? [] : new Array(totalChunks).fill(null),
             totalChunks,
             size: fileSize,
@@ -375,17 +412,18 @@ export async function setupWebRTCReceiver(
                   }
 
                   if (fileRecord.fileHash) {
-                    try {
-                      await sha256Hex(combined.buffer);
-                    } catch {}
+                    const actualHash = await sha256Hex(combined.buffer);
+                    if (actualHash.toLowerCase() !== String(fileRecord.fileHash).toLowerCase()) {
+                      throw new Error('Integrity check failed: SHA-256 hash mismatch');
+                    }
                   }
 
                   updateFileTransfer(fileRecord.transferId!, { status: 'finalizing', progress: 100 });
-                  const blob = new Blob([combined], { type: fileRecord.type });
+                  const blob = new Blob([combined], { type: 'application/octet-stream' });
                   const url = URL.createObjectURL(blob);
                   const a = document.createElement('a');
                   a.href = url;
-                  a.download = activeFileName;
+                  a.download = fileRecord.fileName;
                   document.body.appendChild(a);
                   a.click();
                   document.body.removeChild(a);

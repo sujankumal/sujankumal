@@ -44,7 +44,8 @@ export interface RawFilter {
  * Invalid / malformed filter payloads are silently ignored.
  */
 export function buildFilterConditions(
-  filtersParam: string | null
+  filtersParam: string | null,
+  allowedFields?: Set<string>
 ): Record<string, unknown>[] {
   if (!filtersParam) return [];
 
@@ -57,10 +58,15 @@ export function buildFilterConditions(
     for (const filter of parsedFilters) {
       if (
         !filter?.field ||
+        typeof filter.field !== "string" ||
         !filter?.operator ||
         filter?.value === undefined ||
         filter?.value === ""
       ) {
+        continue;
+      }
+
+      if (allowedFields && !allowedFields.has(filter.field)) {
         continue;
       }
 
